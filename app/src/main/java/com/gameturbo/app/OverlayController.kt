@@ -164,6 +164,8 @@ class OverlayController(private val service: Context) {
         val switchFps = view.findViewById<Switch>(R.id.switchFps)
         val tvFpsMode = view.findViewById<TextView>(R.id.tvFpsMode)
         val btnFpsMode = view.findViewById<Button>(R.id.btnFpsMode)
+        val btnPermShizuku = view.findViewById<Button>(R.id.btnPermShizuku)
+        val btnPermRoot = view.findViewById<Button>(R.id.btnPermRoot)
         val btnSizeDown = view.findViewById<Button>(R.id.btnSizeDown)
         val btnSizeUp = view.findViewById<Button>(R.id.btnSizeUp)
         val seekVolume = view.findViewById<SeekBar>(R.id.seekVolume)
@@ -182,6 +184,18 @@ class OverlayController(private val service: Context) {
             if (next == "shizuku") requestShizukuPermissionIfNeeded()
             if (fpsEnabled) { hideFps(); showFps() }
             Toast.makeText(service, "Modo: ${if (next == "root") "Root" else "Shizuku"}", Toast.LENGTH_SHORT).show()
+        }
+        btnPermShizuku.setOnClickListener {
+            Prefs.setFpsMode(service, "shizuku")
+            updateFpsModeLabel(tvFpsMode)
+            requestShizukuPermissionIfNeeded(force = true)
+            if (fpsEnabled) { hideFps(); showFps() }
+        }
+        btnPermRoot.setOnClickListener {
+            Prefs.setFpsMode(service, "root")
+            updateFpsModeLabel(tvFpsMode)
+            testRootAccess()
+            if (fpsEnabled) { hideFps(); showFps() }
         }
         btnSizeDown.setOnClickListener { adjustBubbleSize(-6) }
         btnSizeUp.setOnClickListener { adjustBubbleSize(+6) }
@@ -219,18 +233,40 @@ class OverlayController(private val service: Context) {
         tv.text = if (Prefs.getFpsMode(service) == "root") "Modo: Root (su)" else "Modo: Shizuku (ADB)"
     }
 
-    private fun requestShizukuPermissionIfNeeded() {
+    private fun requestShizukuPermissionIfNeeded(force: Boolean = false) {
         try {
             if (!Shizuku.pingBinder()) {
-                Toast.makeText(service, "Shizuku não está ativo.", Toast.LENGTH_LONG).show()
+                Toast.makeText(service, "Shizuku não está ativo. Abra o Shizuku e inicie.", Toast.LENGTH_LONG).show()
                 return
             }
-            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-                Shizuku.requestPermission(1001)
+            val granted = Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                if (force) Toast.makeText(service, "Permissão Shizuku já concedida.", Toast.LENGTH_SHORT).show()
+                return
             }
+            Shizuku.requestPermission(1001)
+            Toast.makeText(service, "Pedido de permissão Shizuku enviado.", Toast.LENGTH_SHORT).show()
         } catch (e: Throwable) {
             Toast.makeText(service, "Shizuku indisponível: ${e.message}", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun testRootAccess() {
+        Thread {
+            val result = try {
+                val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "id"))
+                val out = BufferedReader(InputStreamReader(p.inputStream)).use { it.readText() }.trim()
+                val err = BufferedReader(InputStreamReader(p.errorStream)).use { it.readText() }.trim()
+                val finished = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS) else true.also { p.waitFor() }
+                if (!finished) { p.destroy(); "timeout" } else (out.ifBlank { err }).ifBlank { "sem resposta" }
+            } catch (e: Throwable) {
+                "erro: ${e.message}"
+            }
+            Handler(Looper.getMainLooper()).post {
+                val ok = result.contains("uid=0")
+                Toast.makeText(service, if (ok) "Root OK: $result" else "Root falhou: $result", Toast.LENGTH_LONG).show()
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun setupDndSwitch(switchDnd: Switch) {
