@@ -8,6 +8,8 @@ import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Choreographer
 import android.view.ContextThemeWrapper
@@ -43,7 +45,7 @@ class OverlayController(private val service: Context) {
     private var fpsEnabled = false
     private var bubbleSizeDp = 54
 
-    private val hzMeter = ScreenHzMeter { hz ->
+    private val hzMeter = ScreenHzMeter(service) { hz ->
         fpsView?.post { fpsView?.text = "$hz Hz" }
     }
 
@@ -181,9 +183,9 @@ class OverlayController(private val service: Context) {
 
         val btnClose = view.findViewById<TextView>(R.id.btnCloseMenu)
         val switchDnd = view.findViewById<Switch>(R.id.switchDnd)
-        val btnRam = view.findViewById<Button>(R.id.btnRamClean)
-        val tvRam = view.findViewById<TextView>(R.id.tvRamResult)
         val switchFps = view.findViewById<Switch>(R.id.switchFps)
+        val btnSizeDown = view.findViewById<Button>(R.id.btnSizeDown)
+        val btnSizeUp = view.findViewById<Button>(R.id.btnSizeUp)
         val seekVolume = view.findViewById<SeekBar>(R.id.seekVolume)
         val tvVolumeLabel = view.findViewById<TextView>(R.id.tvVolumeLabel)
         val seekBrightness = view.findViewById<SeekBar>(R.id.seekBrightness)
@@ -191,13 +193,14 @@ class OverlayController(private val service: Context) {
 
         btnClose.setOnClickListener { hideMenu() }
         setupDndSwitch(switchDnd)
-        setupRamButton(btnRam, tvRam)
         setupFpsSwitch(switchFps)
+        btnSizeDown.setOnClickListener { adjustBubbleSize(-6) }
+        btnSizeUp.setOnClickListener { adjustBubbleSize(+6) }
         setupVolume(seekVolume, tvVolumeLabel)
         setupBrightness(seekBrightness, tvBrightnessLabel)
 
         val params = overlayParams(
-            width = dp(270),
+            width = dp(260),
             height = WindowManager.LayoutParams.WRAP_CONTENT,
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         ).apply {
@@ -264,25 +267,6 @@ class OverlayController(private val service: Context) {
         }
     }
 
-    private fun setupRamButton(btn: Button, tv: TextView) {
-        btn.setOnClickListener {
-            val before = RamUtils.snapshot(service)
-            RamUtils.performBestEffortCleanup(service)
-            btn.postDelayed({
-                val after = RamUtils.snapshot(service)
-                val beforeText = RamUtils.formatBytes(before.availBytes)
-                val afterText = RamUtils.formatBytes(after.availBytes)
-                val deltaMb = ((after.availBytes - before.availBytes) / (1024.0 * 1024.0)).roundToInt()
-                val deltaText = when {
-                    deltaMb > 0 -> "+${deltaMb} MB"
-                    deltaMb < 0 -> "${deltaMb} MB"
-                    else -> "sem mudança"
-                }
-                tv.text = "Antes: $beforeText livre\nDepois: $afterText livre ($deltaText)\n${service.getString(R.string.ram_note)}"
-            }, 500)
-            tv.text = "Limpando..."
-        }
-    }
 
     private fun setupFpsSwitch(switchFps: Switch) {
         switchFps.isChecked = fpsEnabled
@@ -427,42 +411,43 @@ class OverlayController(private val service: Context) {
 }
 
 /**
- * Mede a taxa de atualização da tela (Hz) em tempo quase real usando Choreographer.
- * Atualiza a cada ~250ms para parecer em tempo real.
+ * Mostra a taxa de atualização atual da tela (Hz) em tempo real.
+ * Usa Display.refreshRate (mais preciso para "Hz da tela") e atualiza com frequência.
  */
-class ScreenHzMeter(private val onHz: (Int) -> Unit) {
-    private val choreographer = Choreographer.getInstance()
+class ScreenHzMeter(private val context: Context, private val onHz: (Int) -> Unit) {
+    private val handler = Handler(Looper.getMainLooper())
     private var running = false
-    private var frames = 0
-    private var lastUpdateMs = 0L
-
-    private val frameCallback = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
+    private val runnable = object : Runnable {
+        override fun run() {
             if (!running) return
-            val nowMs = frameTimeNanos / 1_000_000L
-            if (lastUpdateMs == 0L) lastUpdateMs = nowMs
-            frames++
-            val elapsed = nowMs - lastUpdateMs
-            if (elapsed >= 250L) {
-                val hz = ((frames * 1000f) / elapsed).roundToInt()
-                onHz(hz)
-                frames = 0
-                lastUpdateMs = nowMs
+            onHz(readRefreshRate())
+            handler.postDelayed(this, 500)
+        }
+    }
+
+    private fun readRefreshRate(): Int {
+        return try {
+            val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                context.display ?: @Suppress("DEPRECATION") wm.defaultDisplay
+            } else {
+                @Suppress("DEPRECATION") wm.defaultDisplay
             }
-            choreographer.postFrameCallback(this)
+            val rate = display.refreshRate
+            rate.roundToInt()
+        } catch (_: Throwable) {
+            0
         }
     }
 
     fun start() {
         if (running) return
         running = true
-        frames = 0
-        lastUpdateMs = 0L
-        choreographer.postFrameCallback(frameCallback)
+        handler.post(runnable)
     }
 
     fun stop() {
         running = false
-        choreographer.removeFrameCallback(frameCallback)
+        handler.removeCallbacks(runnable)
     }
 }
