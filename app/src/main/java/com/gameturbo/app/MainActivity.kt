@@ -30,6 +30,8 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        maybeAskFpsMode()
+
         binding.btnPermOverlay.setOnClickListener { openOverlaySettings() }
         binding.btnPermUsage.setOnClickListener { openUsageSettings() }
         binding.btnPermWriteSettings.setOnClickListener { openWriteSettings() }
@@ -141,6 +143,31 @@ class MainActivity : AppCompatActivity() {
             Uri.parse("package:$packageName")
         )
         startActivity(intent)
+    }
+
+    private fun maybeAskFpsMode() {
+        val prefs = getSharedPreferences("game_turbo_prefs", MODE_PRIVATE)
+        if (prefs.getBoolean("fps_mode_chosen", false)) return
+        val options = arrayOf(
+            "Hz da tela (sem root/Shizuku) - recomendado",
+            "FPS do jogo via Shizuku (ADB)",
+            "FPS do jogo via Root"
+        )
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Modo do contador")
+            .setMessage("Escolha como o contador será medido. Você pode mudar depois no menu flutuante.\n\n• Hz da tela: confiável, sem root.\n• Shizuku/Root: tentativa de FPS real por dumpsys gfxinfo (melhor esforço, depende do jogo/dispositivo).")
+            .setItems(options) { _, which ->
+                val mode = when (which) {
+                    1 -> "shizuku"
+                    2 -> "root"
+                    else -> "hz"
+                }
+                Prefs.setFpsMode(this, mode)
+                prefs.edit().putBoolean("fps_mode_chosen", true).apply()
+                Toast.makeText(this, "Modo salvo. Você pode trocar depois no menu.", Toast.LENGTH_SHORT).show()
+            }
+            .setCancelable(false)
+            .show()
     }
 
     private fun openDndSettings() {

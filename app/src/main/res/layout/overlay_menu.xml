@@ -106,14 +106,15 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/menu_fps"
+                android:text="Mostrar contador"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/tvFpsMode"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Contador de Hz da tela (não FPS real do jogo)"
+                android:text="Modo: Hz da tela (sem root)"
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp" />
         </LinearLayout>
@@ -123,6 +124,17 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />
     </LinearLayout>
+
+    <Button
+        android:id="@+id/btnFpsMode"
+        android:layout_width="match_parent"
+        android:layout_height="38dp"
+        android:layout_marginTop="6dp"
+        android:backgroundTint="#223344"
+        android:text="Mudar modo do contador"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="12sp" />
 
     <!-- Volume -->
     <TextView

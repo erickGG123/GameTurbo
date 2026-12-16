@@ -6,7 +6,8 @@ Projeto pensado para aparelhos como o **Infinix GT 50 Pro (Android 16)**, mas co
 
 ## Download (APK)
 
-- APK assinado (gerado neste ambiente): [`dist/GameTurbo-v1.0.0.apk`](dist/GameTurbo-v1.0.0.apk)
+- APK assinado (v1.1.0, com modo Hz/Shizuku/Root): [`dist/GameTurbo-v1.1.0.apk`](dist/GameTurbo-v1.1.0.apk)
+- APK anterior (v1.0.0): [`dist/GameTurbo-v1.0.0.apk`](dist/GameTurbo-v1.0.0.apk)
 
 > Observação: o APK foi compilado neste ambiente Linux/arm64 com Android SDK 35 e JDK 21. A publicação no GitHub Releases depende de credenciais do GitHub (não disponíveis neste ambiente), por isso o APK também foi incluído na pasta `dist/` do projeto.
 
@@ -24,7 +25,10 @@ Projeto pensado para aparelhos como o **Infinix GT 50 Pro (Android 16)**, mas co
 
 - **Não Perturbe (DND)**: liga/desliga o modo Não Perturbe.
 - **Liberar memória RAM**: mostra a RAM livre **antes e depois** da ação.
-- **Mostrar Hz da tela**: contador flutuante no canto com a taxa de atualização da tela.
+- **Mostrar contador (Hz/FPS)**: contador flutuante no canto.
+  - **Hz da tela (sem root/Shizuku)**: padrão, confiável.
+  - **FPS do jogo via Shizuku**: melhor esforço usando `dumpsys gfxinfo` (requer Shizuku ativo e permissão).
+  - **FPS do jogo via Root**: melhor esforço usando `dumpsys gfxinfo` via `su`.
 - **Volume de mídia**: slider horizontal.
 - **Brilho da tela**: slider horizontal.
 
@@ -51,23 +55,20 @@ O que o botão faz de verdade:
 
 Ou seja: o resultado é **honesto e limitado**. O ganho real depende do Android e pode ser pequeno ou inexistente.
 
-### 2) FPS real do jogo não é possível sem Shizuku/root
-Um app comum não tem acesso ao FPS interno de outro app/jogo.
+### 2) FPS real do jogo (Shizuku/Root) = melhor esforço
+Um app comum não tem acesso direto ao FPS interno de outro app/jogo.
 
-Por isso o app mostra **"Hz da tela"** (taxa de atualização do display), medido por `Choreographer` na sobreposição. Isso **não é FPS real do jogo**.
+Nesta versão o app oferece 3 modos (o usuário escolhe ao abrir o app pela primeira vez, e pode trocar no menu):
+- **Hz da tela (sem root/Shizuku)**: mede a taxa de atualização da tela via `Choreographer`. É confiável, mas **não é FPS real do jogo**.
+- **FPS do jogo via Shizuku (ADB)**: tenta estimar FPS por `dumpsys gfxinfo <pacote>` (frames renderizados por janela de ~1s). Requer Shizuku ativo e permissão concedida. **Melhor esforço** (pode variar por jogo/ROM).
+- **FPS do jogo via Root**: mesma técnica via `su -c dumpsys gfxinfo`. **Melhor esforço**.
 
-**Para FPS real do jogo seria necessário:**
-- **Root**, ou
-- **Shizuku** (ADB) com uma implementação específica que leia dados de frame do sistema/surfaceflinger.
-
-#### Como usar Shizuku (caso uma versão futura suporte)
+#### Como usar Shizuku
 1. Instale o [Shizuku](https://shizuku.rikka.app/) (Google Play ou GitHub).
 2. Ative as **Opções do desenvolvedor** no Android.
 3. Ative a **Depuração sem fio** (Wireless debugging).
 4. Abra o Shizuku e inicie o serviço pelo modo de depuração sem fio (pareamento).
-5. Conceda permissão do Shizuku ao app que for usar.
-
-> Nesta versão, o medidor exibido é **Hz da tela** (sem Shizuku e sem root).
+5. No Game Turbo, escolha o modo **Shizuku** e conceda a permissão quando solicitado.
 
 ## Permissões usadas
 

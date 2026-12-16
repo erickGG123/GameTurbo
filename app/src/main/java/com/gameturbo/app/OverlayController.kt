@@ -4,10 +4,13 @@ import android.animation.ValueAnimator
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Choreographer
 import android.view.ContextThemeWrapper
@@ -24,6 +27,9 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import rikka.shizuku.Shizuku
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -34,6 +40,7 @@ class OverlayController(private val service: Context) {
     private val wm = service.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val themedContext = ContextThemeWrapper(service, R.style.Theme_GameTurbo)
     private val inflater = LayoutInflater.from(themedContext)
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private var bubbleView: View? = null
     private var menuView: View? = null
@@ -43,16 +50,15 @@ class OverlayController(private val service: Context) {
     private var fpsEnabled = false
     private var currentPackage: String? = null
 
-    private val fpsMeter = ScreenHzMeter { hz ->
-        fpsView?.post {
-            fpsView?.text = "${hz} Hz"
-        }
+    private val hzMeter = ScreenHzMeter { hz ->
+        fpsView?.post { fpsView?.text = "$hz Hz" }
+    }
+    private val gfxMeter = GfxFpsMeter(service) { fps, modeLabel ->
+        fpsView?.post { fpsView?.text = "$fps FPS ($modeLabel)" }
     }
 
     fun show() {
-        if (bubbleView == null) {
-            createBubble()
-        }
+        if (bubbleView == null) createBubble()
     }
 
     fun hide() {
@@ -69,6 +75,7 @@ class OverlayController(private val service: Context) {
 
     fun setCurrentGame(pkg: String) {
         currentPackage = pkg
+        gfxMeter.targetPackage = pkg
     }
 
     private fun createBubble() {
@@ -114,9 +121,7 @@ class OverlayController(private val service: Context) {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downX).toInt()
                     val dy = (event.rawY - downY).toInt()
-                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
-                        dragging = true
-                    }
+                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) dragging = true
                     if (dragging) {
                         val dm = service.resources.displayMetrics
                         params.x = min(max(0, startX + dx), dm.widthPixels - size)
@@ -137,8 +142,7 @@ class OverlayController(private val service: Context) {
                 else -> false
             }
         }
-
-        bubble.setOnClickListener { /* handled in touch */ }
+        bubble.setOnClickListener { }
 
         try {
             wm.addView(bubble, params)
@@ -162,9 +166,7 @@ class OverlayController(private val service: Context) {
         animator.start()
     }
 
-    private fun toggleMenu() {
-        if (menuVisible) hideMenu() else showMenu()
-    }
+    private fun toggleMenu() { if (menuVisible) hideMenu() else showMenu() }
 
     private fun showMenu() {
         if (menuView != null) return
@@ -175,16 +177,19 @@ class OverlayController(private val service: Context) {
         val btnRam = view.findViewById<Button>(R.id.btnRamClean)
         val tvRam = view.findViewById<TextView>(R.id.tvRamResult)
         val switchFps = view.findViewById<Switch>(R.id.switchFps)
+        val tvFpsMode = view.findViewById<TextView>(R.id.tvFpsMode)
+        val btnFpsMode = view.findViewById<Button>(R.id.btnFpsMode)
         val seekVolume = view.findViewById<SeekBar>(R.id.seekVolume)
         val tvVolumeLabel = view.findViewById<TextView>(R.id.tvVolumeLabel)
         val seekBrightness = view.findViewById<SeekBar>(R.id.seekBrightness)
         val tvBrightnessLabel = view.findViewById<TextView>(R.id.tvBrightnessLabel)
 
         btnClose.setOnClickListener { hideMenu() }
-
         setupDndSwitch(switchDnd)
         setupRamButton(btnRam, tvRam)
         setupFpsSwitch(switchFps)
+        setupFpsModeButton(btnFpsMode, tvFpsMode)
+        updateFpsModeLabel(tvFpsMode)
         setupVolume(seekVolume, tvVolumeLabel)
         setupBrightness(seekBrightness, tvBrightnessLabel)
 
@@ -227,11 +232,6 @@ class OverlayController(private val service: Context) {
                     if (isChecked) NotificationManager.INTERRUPTION_FILTER_PRIORITY
                     else NotificationManager.INTERRUPTION_FILTER_ALL
                 )
-                Toast.makeText(
-                    service,
-                    if (isChecked) service.getString(R.string.dnd_on) else service.getString(R.string.dnd_off),
-                    Toast.LENGTH_SHORT
-                ).show()
             } catch (e: Throwable) {
                 Toast.makeText(service, "Falha ao alterar DND: ${e.message}", Toast.LENGTH_SHORT).show()
             }
@@ -246,7 +246,6 @@ class OverlayController(private val service: Context) {
         btn.setOnClickListener {
             val before = RamUtils.snapshot(service)
             RamUtils.performBestEffortCleanup(service)
-            // Measure after a short delay to let system update memory info.
             btn.postDelayed({
                 val after = RamUtils.snapshot(service)
                 val beforeText = RamUtils.formatBytes(before.availBytes)
@@ -271,12 +270,61 @@ class OverlayController(private val service: Context) {
         }
     }
 
+    private fun setupFpsModeButton(btn: Button, tvMode: TextView) {
+        btn.setOnClickListener {
+            val current = Prefs.getFpsMode(service)
+            val next = when (current) {
+                "hz" -> "shizuku"
+                "shizuku" -> "root"
+                else -> "hz"
+            }
+            Prefs.setFpsMode(service, next)
+            updateFpsModeLabel(tvMode)
+            if (next == "shizuku") {
+                requestShizukuPermissionIfNeeded()
+            }
+            if (fpsEnabled) {
+                // restart meter with new mode
+                hideFps()
+                showFps()
+            }
+            val msg = when (next) {
+                "shizuku" -> "Modo: FPS via Shizuku (dumpsys gfxinfo). Requer Shizuku ativo e permissão concedida."
+                "root" -> "Modo: FPS via Root (dumpsys gfxinfo). Requer permissão de superusuário."
+                else -> "Modo: Hz da tela (sem root)."
+            }
+            Toast.makeText(service, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun updateFpsModeLabel(tv: TextView) {
+        tv.text = when (Prefs.getFpsMode(service)) {
+            "shizuku" -> "Modo: FPS do jogo (Shizuku/gfxinfo) - melhor esforço"
+            "root" -> "Modo: FPS do jogo (Root/gfxinfo) - melhor esforço"
+            else -> "Modo: Hz da tela (sem root) - confiável"
+        }
+    }
+
+    private fun requestShizukuPermissionIfNeeded() {
+        try {
+            if (!Shizuku.pingBinder()) {
+                Toast.makeText(service, "Shizuku não está ativo. Abra o Shizuku e inicie o serviço.", Toast.LENGTH_LONG).show()
+                return
+            }
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                Shizuku.requestPermission(1001)
+            }
+        } catch (e: Throwable) {
+            Toast.makeText(service, "Shizuku indisponível: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun showFps() {
         if (fpsView != null) return
         val tv = TextView(themedContext).apply {
-            text = "-- Hz"
+            text = "--"
             setTextColor(0xFF00E676.toInt())
-            textSize = 14f
+            textSize = 13f
             typeface = Typeface.MONOSPACE
             setPadding(dp(10), dp(6), dp(10), dp(6))
             background = themedContext.getDrawable(R.drawable.bg_overlay_panel)
@@ -295,35 +343,45 @@ class OverlayController(private val service: Context) {
         try {
             wm.addView(tv, params)
             fpsView = tv
-            fpsMeter.start()
+            startMeterForCurrentMode()
         } catch (e: Throwable) {
             fpsView = null
-            Toast.makeText(service, "Erro ao mostrar Hz: ${e.message}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(service, "Erro ao mostrar contador: ${e.message}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun startMeterForCurrentMode() {
+        val mode = Prefs.getFpsMode(service)
+        gfxMeter.targetPackage = currentPackage
+        when (mode) {
+            "shizuku" -> {
+                requestShizukuPermissionIfNeeded()
+                gfxMeter.start("shizuku")
+            }
+            "root" -> gfxMeter.start("root")
+            else -> hzMeter.start()
         }
     }
 
     private fun hideFps() {
-        fpsMeter.stop()
+        hzMeter.stop()
+        gfxMeter.stop()
         removeViewSafe(fpsView)
         fpsView = null
     }
 
     private fun setupVolume(seek: SeekBar, label: TextView) {
         val audio = service.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val maxVol = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val current = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-        seek.max = max
+        seek.max = maxVol
         seek.progress = current
-        label.text = "${service.getString(R.string.menu_volume)} (${current}/${max})"
-
+        label.text = "${service.getString(R.string.menu_volume)} (${current}/${maxVol})"
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
-                try {
-                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0)
-                } catch (_: Throwable) {
-                }
-                label.text = "${service.getString(R.string.menu_volume)} (${progress}/${max})"
+                try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0) } catch (_: Throwable) {}
+                label.text = "${service.getString(R.string.menu_volume)} (${progress}/${maxVol})"
             }
             override fun onStartTrackingTouch(seekBar: SeekBar?) {}
             override fun onStopTrackingTouch(seekBar: SeekBar?) {}
@@ -331,16 +389,13 @@ class OverlayController(private val service: Context) {
     }
 
     private fun setupBrightness(seek: SeekBar, label: TextView) {
-        val canWrite = Settings.System.canWrite(service)
         seek.max = 255
         val current = getCurrentBrightness()
         seek.progress = current
         label.text = "${service.getString(R.string.menu_brightness)} (${brightnessPercent(current)}%)"
-
-        if (!canWrite) {
+        if (!Settings.System.canWrite(service)) {
             label.text = "${service.getString(R.string.menu_brightness)} (sem permissão)"
         }
-
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
@@ -349,19 +404,10 @@ class OverlayController(private val service: Context) {
                     openWriteSettings()
                     return
                 }
-                val value = max(10, progress) // avoid 0 which can make screen too dark
+                val value = max(10, progress)
                 try {
-                    // Set manual mode if needed.
-                    Settings.System.putInt(
-                        service.contentResolver,
-                        Settings.System.SCREEN_BRIGHTNESS_MODE,
-                        Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
-                    )
-                    Settings.System.putInt(
-                        service.contentResolver,
-                        Settings.System.SCREEN_BRIGHTNESS,
-                        value
-                    )
+                    Settings.System.putInt(service.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                    Settings.System.putInt(service.contentResolver, Settings.System.SCREEN_BRIGHTNESS, value)
                 } catch (e: Throwable) {
                     Toast.makeText(service, "Falha ao ajustar brilho: ${e.message}", Toast.LENGTH_SHORT).show()
                 }
@@ -372,26 +418,17 @@ class OverlayController(private val service: Context) {
         })
     }
 
-    private fun getCurrentBrightness(): Int {
-        return try {
-            Settings.System.getInt(service.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-        } catch (_: Throwable) {
-            128
-        }
-    }
+    private fun getCurrentBrightness(): Int = try {
+        Settings.System.getInt(service.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
+    } catch (_: Throwable) { 128 }
 
-    private fun brightnessPercent(value: Int): Int {
-        return ((value.coerceIn(0, 255) / 255f) * 100).roundToInt()
-    }
+    private fun brightnessPercent(value: Int): Int = ((value.coerceIn(0, 255) / 255f) * 100).roundToInt()
 
     private fun openDndSettings() {
         try {
-            val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
+            val intent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
             service.startActivity(intent)
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun openWriteSettings() {
@@ -401,8 +438,7 @@ class OverlayController(private val service: Context) {
                 data = android.net.Uri.parse("package:${service.packageName}")
             }
             service.startActivity(intent)
-        } catch (_: Throwable) {
-        }
+        } catch (_: Throwable) {}
     }
 
     private fun overlayParams(width: Int, height: Int, gravity: Int): WindowManager.LayoutParams {
@@ -413,40 +449,22 @@ class OverlayController(private val service: Context) {
             WindowManager.LayoutParams.TYPE_PHONE
         }
         return WindowManager.LayoutParams(
-            width,
-            height,
-            type,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            width, height, type,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            this.gravity = gravity
-        }
+        ).apply { this.gravity = gravity }
     }
 
     private fun updateViewSafe(view: View, params: WindowManager.LayoutParams) {
-        try {
-            if (view.isAttachedToWindow) wm.updateViewLayout(view, params)
-        } catch (_: Throwable) {
-        }
+        try { if (view.isAttachedToWindow) wm.updateViewLayout(view, params) } catch (_: Throwable) {}
     }
 
     private fun removeViewSafe(view: View?) {
         if (view == null) return
-        try {
-            if (view.isAttachedToWindow) {
-                wm.removeView(view)
-            } else {
-                wm.removeView(view)
-            }
-        } catch (_: Throwable) {
-        }
+        try { wm.removeView(view) } catch (_: Throwable) {}
     }
 
-    private fun dp(value: Int): Int {
-        val density = service.resources.displayMetrics.density
-        return (value * density).roundToInt()
-    }
+    private fun dp(value: Int): Int = (value * service.resources.displayMetrics.density).roundToInt()
 }
 
 class ScreenHzMeter(private val onHz: (Int) -> Unit) {
@@ -483,5 +501,120 @@ class ScreenHzMeter(private val onHz: (Int) -> Unit) {
     fun stop() {
         running = false
         choreographer.removeFrameCallback(frameCallback)
+    }
+}
+
+/**
+ * Best-effort FPS meter using `dumpsys gfxinfo <package>`.
+ * - Root mode: runs commands via `su -c`.
+ * - Shizuku mode: runs commands via Shizuku.newProcess.
+ *
+ * This is an approximation (frames rendered over ~1s window), not a guaranteed universal game FPS.
+ */
+class GfxFpsMeter(
+    private val context: Context,
+    private val onFps: (Int, String) -> Unit
+) {
+    @Volatile var targetPackage: String? = null
+    @Volatile private var running = false
+    @Volatile private var mode: String = "root"
+    private var thread: Thread? = null
+
+    fun start(mode: String) {
+        stop()
+        this.mode = mode
+        running = true
+        thread = Thread {
+            while (running) {
+                val pkg = targetPackage
+                if (pkg.isNullOrBlank()) {
+                    post(0, modeLabel())
+                    sleepQuiet(1000)
+                    continue
+                }
+                try {
+                    // reset counters then sample after 1s
+                    runCommand(mode, "dumpsys gfxinfo $pkg reset")
+                    sleepQuiet(1000)
+                    val out = runCommand(mode, "dumpsys gfxinfo $pkg")
+                    val frames = parseTotalFrames(out)
+                    post(frames, modeLabel())
+                } catch (_: Throwable) {
+                    post(0, modeLabel())
+                    sleepQuiet(1000)
+                }
+            }
+        }.apply { isDaemon = true; start() }
+    }
+
+    fun stop() {
+        running = false
+        thread?.interrupt()
+        thread = null
+    }
+
+    private fun modeLabel(): String = if (mode == "shizuku") "Shizuku" else "Root"
+
+    private fun post(fps: Int, label: String) {
+        onFps(max(0, fps), label)
+    }
+
+    private fun parseTotalFrames(output: String): Int {
+        // Common line: "Total frames rendered: 123"
+        val regex = Regex("Total frames rendered:\\s*(\\d+)")
+        val match = regex.find(output)
+        if (match != null) return match.groupValues[1].toIntOrNull() ?: 0
+
+        // Fallback: count PROFILEDATA frame lines (framestats) if present.
+        var count = 0
+        var inProfile = false
+        output.lineSequence().forEach { line ->
+            if (line.contains("Profile data in ms", ignoreCase = true)) {
+                inProfile = true
+            } else if (inProfile) {
+                if (line.trim().isEmpty() || line.startsWith("---PROFILEDATA---")) return@forEach
+                // data lines usually start with flags/intent/frame numbers
+                val parts = line.split(",")
+                if (parts.size >= 3 && parts[0].trim().toIntOrNull() != null) count++
+            }
+        }
+        return count
+    }
+
+    private fun runCommand(mode: String, command: String): String {
+        return if (mode == "shizuku") runShizuku(command) else runRoot(command)
+    }
+
+    private fun runRoot(command: String): String {
+        val process = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
+        val out = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
+        val err = BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
+        process.waitFor()
+        return out + "\n" + err
+    }
+
+    private fun runShizuku(command: String): String {
+        // If Shizuku not available/permission denied, throw to show 0.
+        if (!Shizuku.pingBinder()) throw IllegalStateException("Shizuku não ativo")
+        if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            throw SecurityException("Sem permissão Shizuku")
+        }
+        // Use reflection for compatibility across Shizuku API versions.
+        val method = Shizuku::class.java.getDeclaredMethod(
+            "newProcess",
+            Array<String>::class.java,
+            Array<String>::class.java,
+            String::class.java
+        )
+        method.isAccessible = true
+        val process = method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
+        val out = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
+        val err = BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
+        process.waitFor()
+        return out + "\n" + err
+    }
+
+    private fun sleepQuiet(ms: Long) {
+        try { Thread.sleep(ms) } catch (_: InterruptedException) {}
     }
 }
