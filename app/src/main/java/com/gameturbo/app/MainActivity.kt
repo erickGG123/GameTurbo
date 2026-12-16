@@ -153,7 +153,7 @@ class MainActivity : AppCompatActivity() {
             "FPS do jogo via Shizuku (ADB)",
             "FPS do jogo via Root"
         )
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Modo do contador")
             .setMessage("Escolha como o contador será medido. Você pode mudar depois no menu flutuante.\n\n• Hz da tela: confiável, sem root.\n• Shizuku/Root: tentativa de FPS real por dumpsys gfxinfo (melhor esforço, depende do jogo/dispositivo).")
             .setItems(options) { _, which ->
@@ -166,8 +166,14 @@ class MainActivity : AppCompatActivity() {
                 prefs.edit().putBoolean("fps_mode_chosen", true).apply()
                 Toast.makeText(this, "Modo salvo. Você pode trocar depois no menu.", Toast.LENGTH_SHORT).show()
             }
-            .setCancelable(false)
-            .show()
+            .setCancelable(true)
+            .setOnCancelListener {
+                Prefs.setFpsMode(this, "hz")
+                prefs.edit().putBoolean("fps_mode_chosen", true).apply()
+                Toast.makeText(this, "Modo padrão (Hz da tela) selecionado.", Toast.LENGTH_SHORT).show()
+            }
+            .create()
+        dialog.show()
     }
 
     private fun openDndSettings() {
