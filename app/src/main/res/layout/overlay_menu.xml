@@ -60,7 +60,7 @@
             android:layout_height="wrap_content" />
     </LinearLayout>
 
-    <!-- FPS / Hz -->
+    <!-- FPS -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -77,14 +77,15 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/menu_fps"
+                android:text="Mostrar FPS (tempo real)"
                 android:textColor="@color/text_primary"
                 android:textSize="13sp" />
 
             <TextView
+                android:id="@+id/tvFpsMode"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Taxa de atualização da tela (Hz)"
+                android:text="Modo: Shizuku"
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp" />
         </LinearLayout>
@@ -94,6 +95,17 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content" />
     </LinearLayout>
+
+    <Button
+        android:id="@+id/btnFpsMode"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginTop="6dp"
+        android:backgroundTint="#223344"
+        android:text="Trocar modo (Shizuku/Root)"
+        android:textAllCaps="false"
+        android:textColor="@color/text_primary"
+        android:textSize="11sp" />
 
     <!-- Tamanho do botão flutuante -->
     <TextView

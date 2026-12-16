@@ -8,6 +8,7 @@ object Prefs {
     private const val KEY_SERVICE_RUNNING = "service_running"
     private const val KEY_FPS_ENABLED = "fps_enabled"
     private const val KEY_BUBBLE_SIZE = "bubble_size_dp"
+    private const val KEY_FPS_MODE = "fps_mode"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -46,5 +47,13 @@ object Prefs {
 
     fun getBubbleSizeDp(context: Context): Int {
         return prefs(context).getInt(KEY_BUBBLE_SIZE, 54)
+    }
+
+    fun setFpsMode(context: Context, mode: String) {
+        prefs(context).edit().putString(KEY_FPS_MODE, mode).apply()
+    }
+
+    fun getFpsMode(context: Context): String {
+        return prefs(context).getString(KEY_FPS_MODE, "shizuku") ?: "shizuku"
     }
 }
