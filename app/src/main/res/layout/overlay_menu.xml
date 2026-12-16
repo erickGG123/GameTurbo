@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="300dp"
+    android:layout_width="270dp"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_overlay_panel"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -19,24 +19,24 @@
             android:layout_weight="1"
             android:text="@string/menu_title"
             android:textColor="@color/accent"
-            android:textSize="18sp"
+            android:textSize="15sp"
             android:textStyle="bold" />
 
         <TextView
             android:id="@+id/btnCloseMenu"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:padding="6dp"
+            android:padding="4dp"
             android:text="✕"
             android:textColor="@color/text_secondary"
-            android:textSize="18sp" />
+            android:textSize="16sp" />
     </LinearLayout>
 
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:layout_marginTop="10dp"
-        android:layout_marginBottom="10dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginBottom="8dp"
         android:background="@color/divider" />
 
     <!-- DND -->
@@ -52,7 +52,7 @@
             android:layout_weight="1"
             android:text="@string/menu_dnd"
             android:textColor="@color/text_primary"
-            android:textSize="14sp" />
+            android:textSize="13sp" />
 
         <Switch
             android:id="@+id/switchDnd"
@@ -64,36 +64,36 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="10dp"
         android:text="@string/menu_ram"
         android:textColor="@color/text_primary"
-        android:textSize="14sp" />
+        android:textSize="13sp" />
 
     <Button
         android:id="@+id/btnRamClean"
         android:layout_width="match_parent"
-        android:layout_height="40dp"
-        android:layout_marginTop="8dp"
+        android:layout_height="38dp"
+        android:layout_marginTop="6dp"
         android:backgroundTint="@color/accent"
         android:text="Limpar agora"
         android:textAllCaps="false"
         android:textColor="@color/black"
-        android:textSize="13sp" />
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/tvRamResult"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="4dp"
         android:text="Toque para ver RAM livre antes/depois."
         android:textColor="@color/text_secondary"
-        android:textSize="12sp" />
+        android:textSize="11sp" />
 
     <!-- FPS / Hz -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="10dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -106,15 +106,14 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Mostrar contador"
+                android:text="@string/menu_fps"
                 android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+                android:textSize="13sp" />
 
             <TextView
-                android:id="@+id/tvFpsMode"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Modo: Hz da tela (sem root)"
+                android:text="Taxa de atualização da tela (Hz)"
                 android:textColor="@color/text_secondary"
                 android:textSize="10sp" />
         </LinearLayout>
@@ -125,32 +124,20 @@
             android:layout_height="wrap_content" />
     </LinearLayout>
 
-    <Button
-        android:id="@+id/btnFpsMode"
-        android:layout_width="match_parent"
-        android:layout_height="38dp"
-        android:layout_marginTop="6dp"
-        android:backgroundTint="#223344"
-        android:text="Mudar modo do contador"
-        android:textAllCaps="false"
-        android:textColor="@color/text_primary"
-        android:textSize="12sp" />
-
     <!-- Volume -->
     <TextView
         android:id="@+id/tvVolumeLabel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="10dp"
         android:text="@string/menu_volume"
         android:textColor="@color/text_primary"
-        android:textSize="14sp" />
+        android:textSize="13sp" />
 
     <SeekBar
         android:id="@+id/seekVolume"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
         android:max="100"
         android:progressTint="@color/accent"
         android:thumbTint="@color/accent" />
@@ -160,26 +147,17 @@
         android:id="@+id/tvBrightnessLabel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="8dp"
         android:text="@string/menu_brightness"
         android:textColor="@color/text_primary"
-        android:textSize="14sp" />
+        android:textSize="13sp" />
 
     <SeekBar
         android:id="@+id/seekBrightness"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
         android:max="255"
         android:progressTint="@color/accent_secondary"
         android:thumbTint="@color/accent_secondary" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:text="O menu some automaticamente ao sair do jogo."
-        android:textColor="@color/text_secondary"
-        android:textSize="10sp" />
 
 </LinearLayout>

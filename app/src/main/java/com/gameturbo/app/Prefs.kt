@@ -6,7 +6,6 @@ object Prefs {
     private const val FILE = "game_turbo_prefs"
     private const val KEY_GAMES = "selected_games"
     private const val KEY_SERVICE_RUNNING = "service_running"
-    private const val KEY_FPS_MODE = "fps_mode" // hz | shizuku | root
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -29,13 +28,5 @@ object Prefs {
 
     fun isServiceRunning(context: Context): Boolean {
         return prefs(context).getBoolean(KEY_SERVICE_RUNNING, false)
-    }
-
-    fun getFpsMode(context: Context): String {
-        return prefs(context).getString(KEY_FPS_MODE, "hz") ?: "hz"
-    }
-
-    fun setFpsMode(context: Context, mode: String) {
-        prefs(context).edit().putString(KEY_FPS_MODE, mode).apply()
     }
 }
