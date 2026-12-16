@@ -6,6 +6,8 @@ object Prefs {
     private const val FILE = "game_turbo_prefs"
     private const val KEY_GAMES = "selected_games"
     private const val KEY_SERVICE_RUNNING = "service_running"
+    private const val KEY_FPS_ENABLED = "fps_enabled"
+    private const val KEY_BUBBLE_SIZE = "bubble_size_dp"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -28,5 +30,21 @@ object Prefs {
 
     fun isServiceRunning(context: Context): Boolean {
         return prefs(context).getBoolean(KEY_SERVICE_RUNNING, false)
+    }
+
+    fun setFpsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_FPS_ENABLED, enabled).apply()
+    }
+
+    fun isFpsEnabled(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_FPS_ENABLED, false)
+    }
+
+    fun setBubbleSizeDp(context: Context, sizeDp: Int) {
+        prefs(context).edit().putInt(KEY_BUBBLE_SIZE, sizeDp).apply()
+    }
+
+    fun getBubbleSizeDp(context: Context): Int {
+        return prefs(context).getInt(KEY_BUBBLE_SIZE, 54)
     }
 }

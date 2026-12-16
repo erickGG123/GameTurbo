@@ -146,10 +146,8 @@ class GameDetectorService : Service() {
 
     private fun showOverlay(pkg: String) {
         if (!PermissionUtils.hasOverlay(this)) return
-        if (!isOverlayShowing) {
-            overlayController?.show()
-            isOverlayShowing = true
-        }
+        overlayController?.show()
+        isOverlayShowing = true
         overlayController?.setCurrentGame(pkg)
     }
 

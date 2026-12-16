@@ -42,8 +42,8 @@ class OverlayController(private val service: Context) {
     private var fpsView: TextView? = null
 
     private var menuVisible = false
-    private var fpsEnabled = false
-    private var bubbleSizeDp = 54
+    private var fpsEnabled = Prefs.isFpsEnabled(service)
+    private var bubbleSizeDp = Prefs.getBubbleSizeDp(service).coerceIn(36, 96)
 
     private val hzMeter = ScreenHzMeter(service) { hz ->
         fpsView?.post { fpsView?.text = "$hz Hz" }
@@ -51,6 +51,7 @@ class OverlayController(private val service: Context) {
 
     fun show() {
         if (bubbleView == null) createBubble()
+        if (fpsEnabled && fpsView == null) showFps()
     }
 
     fun hide() {
@@ -159,6 +160,7 @@ class OverlayController(private val service: Context) {
         val newSize = (bubbleSizeDp + deltaDp).coerceIn(36, 96)
         if (newSize == bubbleSizeDp) return
         bubbleSizeDp = newSize
+        Prefs.setBubbleSizeDp(service, bubbleSizeDp)
         if (bubbleView != null) recreateBubbleKeepPosition()
     }
 
@@ -272,6 +274,7 @@ class OverlayController(private val service: Context) {
         switchFps.isChecked = fpsEnabled
         switchFps.setOnCheckedChangeListener { _, isChecked ->
             fpsEnabled = isChecked
+            Prefs.setFpsEnabled(service, isChecked)
             if (isChecked) showFps() else hideFps()
         }
     }
