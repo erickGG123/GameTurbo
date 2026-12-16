@@ -162,10 +162,6 @@ class OverlayController(private val service: Context) {
         val btnClose = view.findViewById<TextView>(R.id.btnCloseMenu)
         val switchDnd = view.findViewById<Switch>(R.id.switchDnd)
         val switchFps = view.findViewById<Switch>(R.id.switchFps)
-        val tvFpsMode = view.findViewById<TextView>(R.id.tvFpsMode)
-        val btnFpsMode = view.findViewById<Button>(R.id.btnFpsMode)
-        val btnPermShizuku = view.findViewById<Button>(R.id.btnPermShizuku)
-        val btnPermRoot = view.findViewById<Button>(R.id.btnPermRoot)
         val btnSizeDown = view.findViewById<Button>(R.id.btnSizeDown)
         val btnSizeUp = view.findViewById<Button>(R.id.btnSizeUp)
         val seekVolume = view.findViewById<SeekBar>(R.id.seekVolume)
@@ -176,27 +172,6 @@ class OverlayController(private val service: Context) {
         btnClose.setOnClickListener { hideMenu() }
         setupDndSwitch(switchDnd)
         setupFpsSwitch(switchFps)
-        updateFpsModeLabel(tvFpsMode)
-        btnFpsMode.setOnClickListener {
-            val next = if (Prefs.getFpsMode(service) == "shizuku") "root" else "shizuku"
-            Prefs.setFpsMode(service, next)
-            updateFpsModeLabel(tvFpsMode)
-            if (next == "shizuku") requestShizukuPermissionIfNeeded()
-            if (fpsEnabled) { hideFps(); showFps() }
-            Toast.makeText(service, "Modo: ${if (next == "root") "Root" else "Shizuku"}", Toast.LENGTH_SHORT).show()
-        }
-        btnPermShizuku.setOnClickListener {
-            Prefs.setFpsMode(service, "shizuku")
-            updateFpsModeLabel(tvFpsMode)
-            requestShizukuPermissionIfNeeded(force = true)
-            if (fpsEnabled) { hideFps(); showFps() }
-        }
-        btnPermRoot.setOnClickListener {
-            Prefs.setFpsMode(service, "root")
-            updateFpsModeLabel(tvFpsMode)
-            testRootAccess()
-            if (fpsEnabled) { hideFps(); showFps() }
-        }
         btnSizeDown.setOnClickListener { adjustBubbleSize(-6) }
         btnSizeUp.setOnClickListener { adjustBubbleSize(+6) }
         setupVolume(seekVolume, tvVolumeLabel)
@@ -420,8 +395,13 @@ class FpsMeter(
                 } catch (e: SecurityException) {
                     post(if (mode == "root") "Sem root" else "Sem permissão")
                     sleepQuiet(1200)
-                } catch (_: Throwable) {
-                    post(if (mode == "root") "Sem root" else "Erro")
+                } catch (e: Throwable) {
+                    val msg = e.message ?: ""
+                    when {
+                        mode == "root" && (msg.contains("not found") || msg.contains("No such file")) -> post("Sem root")
+                        mode == "root" -> post("Sem root")
+                        else -> post("Erro Shizuku")
+                    }
                     sleepQuiet(1200)
                 }
             }
@@ -433,37 +413,49 @@ class FpsMeter(
     private fun post(text: String) { handler.post { onText(text) } }
 
     private fun sampleFrames(mode: String, pkg: String): Int {
-        // Reset then measure for ~500ms for more "tempo real" feel.
-        runCommand(mode, "dumpsys gfxinfo $pkg reset")
-        sleepQuiet(500)
+        // Strategy 1: reset + total frames over 1s window (more reliable for many apps)
+        runCommand(mode, "dumpsys gfxinfo $pkg reset >/dev/null 2>&1; dumpsys gfxinfo $pkg reset")
+        sleepQuiet(1000)
         val out = runCommand(mode, "dumpsys gfxinfo $pkg")
-        return parseTotalFrames(out)
+        val total = parseTotalFrames(out)
+        if (total > 0) return total
+
+        // Strategy 2: framestats (count recent frames)
+        val fs = runCommand(mode, "dumpsys gfxinfo $pkg framestats")
+        val recent = parseFramestatsRecent(fs)
+        if (recent > 0) return recent
+
+        // If we got output but no frames, return 0 (could be capped/paused)
+        if (out.contains("Total frames rendered") || fs.contains("PROFILEDATA") || fs.contains("gfxinfo")) return 0
+        return -1
     }
 
     private fun parseTotalFrames(output: String): Int {
         val regex = Regex("Total frames rendered:\\s*(\\d+)")
-        val match = regex.find(output)
-        if (match != null) {
-            val total = match.groupValues[1].toIntOrNull() ?: return -1
-            // sampled over ~500ms => fps approx *2
-            return (total * 2)
-        }
-        // fallback: framestats lines
-        var count = 0
-        var inProfile = false
-        output.lineSequence().forEach { line ->
+        val match = regex.find(output) ?: return -1
+        return match.groupValues[1].toIntOrNull() ?: -1
+    }
+
+    private fun parseFramestatsRecent(output: String): Int {
+        // Count frame lines in framestats; use last 120 frames max as rough estimate not ideal,
+        // but better to count frames whose IntendedVsync is within last 1s of the newest.
+        val rows = ArrayList<Long>()
+        for (line in output.lineSequence()) {
             val t = line.trim()
-            if (t.startsWith("Flags,IntendedVsync,Vsync")) { inProfile = true; return@forEach }
-            if (inProfile) {
-                if (t.isEmpty() || t.startsWith("---PROFILEDATA---")) return@forEach
-                val parts = t.split(",")
-                if (parts.size >= 14 && parts[0].toLongOrNull() != null) count++
-            }
+            if (t.isEmpty()) continue
+            if (t.startsWith("Flags")) continue
+            if (t.startsWith("---")) continue
+            val parts = t.split(",")
+            if (parts.size < 14) continue
+            val intended = parts[1].toLongOrNull() ?: continue
+            if (intended <= 0L) continue
+            rows.add(intended)
         }
-        if (count > 0) return count * 2
-        // If command ran but no section found, return 0 as real value.
-        if (output.contains("gfxinfo", ignoreCase = true) || output.contains("PROFILEDATA", ignoreCase = true)) return 0
-        return -1
+        if (rows.isEmpty()) return -1
+        val maxTs = rows.maxOrNull() ?: return -1
+        val windowNs = 1_000_000_000L
+        val recent = rows.count { it >= (maxTs - windowNs) }
+        return if (recent > 0) recent else rows.size.coerceAtMost(120)
     }
 
     private fun runCommand(mode: String, command: String): String {
@@ -474,7 +466,7 @@ class FpsMeter(
         val process = Runtime.getRuntime().exec(arrayOf("su", "-c", command))
         val out = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
         val err = BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
-        val finished = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS) else true.also { process.waitFor() }
+        val finished = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) process.waitFor(4, java.util.concurrent.TimeUnit.SECONDS) else true.also { process.waitFor() }
         if (!finished) { process.destroy(); throw RuntimeException("timeout") }
         val combined = out + "\n" + err
         if (combined.trim().isEmpty()) throw SecurityException("sem resposta")
@@ -489,7 +481,7 @@ class FpsMeter(
         val process = method.invoke(null, arrayOf("sh", "-c", command), null, null) as Process
         val out = BufferedReader(InputStreamReader(process.inputStream)).use { it.readText() }
         val err = BufferedReader(InputStreamReader(process.errorStream)).use { it.readText() }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) process.waitFor(3, java.util.concurrent.TimeUnit.SECONDS) else process.waitFor()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) process.waitFor(4, java.util.concurrent.TimeUnit.SECONDS) else process.waitFor()
         return out + "\n" + err
     }
 

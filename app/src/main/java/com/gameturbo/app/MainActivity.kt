@@ -13,6 +13,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.gameturbo.app.databinding.ActivityMainBinding
+import rikka.shizuku.Shizuku
+import java.io.BufferedReader
+import java.io.InputStreamReader
 
 class MainActivity : AppCompatActivity() {
 
@@ -41,6 +44,19 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnStart.setOnClickListener { onStartClicked() }
         binding.btnStop.setOnClickListener { stopDetectorService() }
+
+        binding.btnModeShizuku.setOnClickListener {
+            Prefs.setFpsMode(this, "shizuku")
+            refreshUi()
+            requestShizukuPermission()
+        }
+        binding.btnModeRoot.setOnClickListener {
+            Prefs.setFpsMode(this, "root")
+            refreshUi()
+            testRootAccess()
+        }
+        binding.btnAskShizuku.setOnClickListener { requestShizukuPermission() }
+        binding.btnTestRoot.setOnClickListener { testRootAccess() }
     }
 
     override fun onResume() {
@@ -70,6 +86,9 @@ class MainActivity : AppCompatActivity() {
         } else {
             getString(R.string.games_selected_count, count)
         }
+
+        val mode = Prefs.getFpsMode(this)
+        binding.tvFpsModeMain.text = if (mode == "root") "Modo atual: Root (su)" else "Modo atual: Shizuku (ADB)"
     }
 
     private fun updatePermissionStatus(view: android.widget.TextView, granted: Boolean) {
@@ -141,6 +160,42 @@ class MainActivity : AppCompatActivity() {
             Uri.parse("package:$packageName")
         )
         startActivity(intent)
+    }
+
+    private fun requestShizukuPermission() {
+        try {
+            if (!Shizuku.pingBinder()) {
+                Toast.makeText(this, "Shizuku não está ativo. Abra o Shizuku e inicie o serviço.", Toast.LENGTH_LONG).show()
+                return
+            }
+            val granted = Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                Toast.makeText(this, "Permissão Shizuku já concedida.", Toast.LENGTH_SHORT).show()
+                return
+            }
+            Shizuku.requestPermission(1001)
+            Toast.makeText(this, "Pedido de permissão Shizuku enviado.", Toast.LENGTH_SHORT).show()
+        } catch (e: Throwable) {
+            Toast.makeText(this, "Erro no Shizuku: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun testRootAccess() {
+        Thread {
+            val result = try {
+                val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "id"))
+                val out = BufferedReader(InputStreamReader(p.inputStream)).use { it.readText() }.trim()
+                val err = BufferedReader(InputStreamReader(p.errorStream)).use { it.readText() }.trim()
+                val finished = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS) else true.also { p.waitFor() }
+                if (!finished) { p.destroy(); "timeout (sem resposta do root)" } else (out.ifBlank { err }).ifBlank { "sem resposta" }
+            } catch (e: Throwable) {
+                "erro: ${e.message}"
+            }
+            runOnUiThread {
+                val ok = result.contains("uid=0")
+                Toast.makeText(this, if (ok) "Root OK: $result" else "Root falhou: $result", Toast.LENGTH_LONG).show()
+            }
+        }.apply { isDaemon = true }.start()
     }
 
     private fun openDndSettings() {
