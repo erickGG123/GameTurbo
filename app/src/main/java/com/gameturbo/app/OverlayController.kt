@@ -414,16 +414,43 @@ class OverlayController(private val service: Context) {
 }
 
 /**
- * Mostra a taxa de atualização atual da tela (Hz) em tempo real.
- * Usa Display.refreshRate (mais preciso para "Hz da tela") e atualiza com frequência.
+ * Mostra a taxa de atualização da tela (Hz) em tempo real.
+ * Tenta Display.refreshRate; se indisponível/0, usa Choreographer como fallback.
  */
 class ScreenHzMeter(private val context: Context, private val onHz: (Int) -> Unit) {
     private val handler = Handler(Looper.getMainLooper())
+    private val choreographer = Choreographer.getInstance()
     private var running = false
+    private var frames = 0
+    private var lastFrameMs = 0L
+    private var choreographerHz = 0
+
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!running) return
+            val nowMs = frameTimeNanos / 1_000_000L
+            if (lastFrameMs == 0L) lastFrameMs = nowMs
+            frames++
+            val elapsed = nowMs - lastFrameMs
+            if (elapsed >= 500L) {
+                choreographerHz = ((frames * 1000f) / elapsed).roundToInt()
+                frames = 0
+                lastFrameMs = nowMs
+            }
+            choreographer.postFrameCallback(this)
+        }
+    }
+
     private val runnable = object : Runnable {
         override fun run() {
             if (!running) return
-            onHz(readRefreshRate())
+            val displayHz = readRefreshRate()
+            val value = when {
+                displayHz > 0 -> displayHz
+                choreographerHz > 0 -> choreographerHz
+                else -> 0
+            }
+            onHz(value)
             handler.postDelayed(this, 500)
         }
     }
@@ -431,13 +458,16 @@ class ScreenHzMeter(private val context: Context, private val onHz: (Int) -> Uni
     private fun readRefreshRate(): Int {
         return try {
             val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            val display = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                context.display ?: @Suppress("DEPRECATION") wm.defaultDisplay
-            } else {
-                @Suppress("DEPRECATION") wm.defaultDisplay
+            val display = @Suppress("DEPRECATION") wm.defaultDisplay
+            val rate = display?.refreshRate ?: 0f
+            val rounded = rate.roundToInt()
+            if (rounded > 0) return rounded
+            // Try mode refresh rate
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val modeRate = display?.mode?.refreshRate ?: 0f
+                return modeRate.roundToInt()
             }
-            val rate = display.refreshRate
-            rate.roundToInt()
+            0
         } catch (_: Throwable) {
             0
         }
@@ -446,11 +476,16 @@ class ScreenHzMeter(private val context: Context, private val onHz: (Int) -> Uni
     fun start() {
         if (running) return
         running = true
+        frames = 0
+        lastFrameMs = 0L
+        choreographerHz = 0
+        choreographer.postFrameCallback(frameCallback)
         handler.post(runnable)
     }
 
     fun stop() {
         running = false
         handler.removeCallbacks(runnable)
+        choreographer.removeFrameCallback(frameCallback)
     }
 }
