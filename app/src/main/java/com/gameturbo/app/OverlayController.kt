@@ -41,7 +41,7 @@ class OverlayController(private val service: Context) {
 
     private var menuVisible = false
     private var fpsEnabled = false
-    private var isMini = false
+    private var bubbleSizeDp = 54
 
     private val hzMeter = ScreenHzMeter { hz ->
         fpsView?.post { fpsView?.text = "$hz Hz" }
@@ -64,44 +64,22 @@ class OverlayController(private val service: Context) {
     fun setCurrentGame(pkg: String) { /* not needed in Hz-only mode */ }
 
     private fun createBubble() {
-        val container = LinearLayout(themedContext).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-
-        val bubbleSize = if (isMini) dp(40) else dp(54)
+        val sizePx = dp(bubbleSizeDp)
         val bubble = FrameLayout(themedContext).apply {
             background = themedContext.getDrawable(R.drawable.bg_fab_game)
             elevation = dp(6).toFloat()
-            layoutParams = LinearLayout.LayoutParams(bubbleSize, bubbleSize)
         }
         val icon = ImageView(themedContext).apply {
             setImageResource(R.drawable.ic_rocket)
             setColorFilter(0xFF0B0F14.toInt())
-            val pad = if (isMini) dp(9) else dp(13)
+            val pad = max(dp(8), (sizePx * 0.24f).roundToInt())
             setPadding(pad, pad, pad, pad)
         }
         bubble.addView(icon, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
 
-        // Small tab to shrink/expand the floating button
-        val tab = TextView(themedContext).apply {
-            text = if (isMini) "+" else "−"
-            setTextColor(0xFFEAF2F8.toInt())
-            textSize = 10f
-            gravity = Gravity.CENTER
-            setPadding(dp(10), dp(2), dp(10), dp(2))
-            background = themedContext.getDrawable(R.drawable.bg_overlay_panel)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(4)
-            }
-        }
-
-        container.addView(bubble)
-        container.addView(tab)
-
         val params = overlayParams(
-            width = WindowManager.LayoutParams.WRAP_CONTENT,
-            height = WindowManager.LayoutParams.WRAP_CONTENT,
+            width = sizePx,
+            height = sizePx,
             gravity = Gravity.TOP or Gravity.START
         ).apply {
             x = dp(8)
@@ -131,9 +109,9 @@ class OverlayController(private val service: Context) {
                     if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) dragging = true
                     if (dragging) {
                         val dm = service.resources.displayMetrics
-                        params.x = min(max(0, startX + dx), dm.widthPixels - dp(80))
-                        params.y = min(max(0, startY + dy), dm.heightPixels - dp(120))
-                        updateViewSafe(container, params)
+                        params.x = min(max(0, startX + dx), dm.widthPixels - sizePx)
+                        params.y = min(max(0, startY + dy), dm.heightPixels - sizePx)
+                        updateViewSafe(v, params)
                     }
                     true
                 }
@@ -142,7 +120,7 @@ class OverlayController(private val service: Context) {
                         v.performClick()
                         toggleMenu()
                     } else {
-                        snapToEdge(container, params)
+                        snapToEdge(bubble, params, sizePx)
                     }
                     true
                 }
@@ -151,42 +129,41 @@ class OverlayController(private val service: Context) {
         }
         bubble.setOnClickListener { }
 
-        tab.setOnClickListener {
-            isMini = !isMini
-            // Recreate bubble with new size
-            val wasVisible = bubbleView != null
-            val oldX = params.x
-            val oldY = params.y
-            removeViewSafe(bubbleView)
-            bubbleView = null
-            if (wasVisible) {
-                createBubbleAt(oldX, oldY)
-            }
-        }
-
         try {
-            wm.addView(container, params)
-            bubbleView = container
+            wm.addView(bubble, params)
+            bubbleView = bubble
         } catch (e: Throwable) {
             bubbleView = null
             Toast.makeText(service, "Erro ao criar overlay: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 
-    private fun createBubbleAt(x: Int, y: Int) {
-        // recreate then restore position
+    private fun recreateBubbleKeepPosition() {
+        val old = bubbleView
+        val lp = old?.layoutParams as? WindowManager.LayoutParams
+        val x = lp?.x ?: dp(8)
+        val y = lp?.y ?: dp(180)
+        removeViewSafe(old)
+        bubbleView = null
         createBubble()
         val v = bubbleView ?: return
-        val lp = v.layoutParams as? WindowManager.LayoutParams ?: return
-        lp.x = x
-        lp.y = y
-        updateViewSafe(v, lp)
+        val newLp = v.layoutParams as? WindowManager.LayoutParams ?: return
+        newLp.x = x
+        newLp.y = y
+        updateViewSafe(v, newLp)
     }
 
-    private fun snapToEdge(view: View, params: WindowManager.LayoutParams) {
+    private fun adjustBubbleSize(deltaDp: Int) {
+        val newSize = (bubbleSizeDp + deltaDp).coerceIn(36, 96)
+        if (newSize == bubbleSizeDp) return
+        bubbleSizeDp = newSize
+        if (bubbleView != null) recreateBubbleKeepPosition()
+    }
+
+    private fun snapToEdge(view: View, params: WindowManager.LayoutParams, sizePx: Int) {
         val dm = service.resources.displayMetrics
         val middle = dm.widthPixels / 2
-        val targetX = if (params.x < middle) dp(4) else dm.widthPixels - dp(80)
+        val targetX = if (params.x + sizePx / 2 < middle) dp(4) else dm.widthPixels - sizePx - dp(4)
         val animator = ValueAnimator.ofInt(params.x, targetX)
         animator.duration = 150
         animator.addUpdateListener {
@@ -225,14 +202,35 @@ class OverlayController(private val service: Context) {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
         ).apply {
             y = dp(80)
-            flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+            // Focusable while menu is open so we can capture volume keys to resize the floating button.
+            flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        }
+
+        view.isFocusable = true
+        view.isFocusableInTouchMode = true
+        view.setOnKeyListener { _, keyCode, event ->
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                when (keyCode) {
+                    android.view.KeyEvent.KEYCODE_VOLUME_UP -> {
+                        adjustBubbleSize(+6)
+                        Toast.makeText(service, "Tamanho do botão: ${bubbleSizeDp}dp", Toast.LENGTH_SHORT).show()
+                        return@setOnKeyListener true
+                    }
+                    android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                        adjustBubbleSize(-6)
+                        Toast.makeText(service, "Tamanho do botão: ${bubbleSizeDp}dp", Toast.LENGTH_SHORT).show()
+                        return@setOnKeyListener true
+                    }
+                }
+            }
+            false
         }
 
         try {
             wm.addView(view, params)
             menuView = view
             menuVisible = true
+            view.requestFocus()
         } catch (e: Throwable) {
             Toast.makeText(service, "Erro ao abrir menu: ${e.message}", Toast.LENGTH_LONG).show()
         }
